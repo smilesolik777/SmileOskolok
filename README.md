@@ -1,0 +1,2 @@
+# SmileOskolok
+Мод для diamondworld
