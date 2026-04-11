@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "smileoskolok",
+  "version": "1.0-SNAPSHOT",
+  "name": "SmileOskolok",
+  "description": "",
+  "authors": [],
+  "contact": {
+    "repo": "https://github.com/Солик/SmileOskolok"
+  },
+  "license": "All-Rights-Reserved",
+  "icon": "assets/smileoskolok/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "client": [
+      "com.smileproxyprivate.smileoskolok.SmileOskolokClient"
+    ]
+  },
+  "mixins": [
+    "smileoskolok.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-api": "*",
+    "minecraft": "~1.21.4"
+  }
+}
