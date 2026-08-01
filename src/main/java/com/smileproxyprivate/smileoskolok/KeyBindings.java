@@ -20,7 +20,10 @@ public class KeyBindings {
         ));
         
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (toggleHighlight.wasPressed()) {
+            KeyBinding keyBinding = toggleHighlight;
+            if (keyBinding == null) return;
+            
+            while (keyBinding.wasPressed()) {
                 EntityHighlightRenderer.enabled = !EntityHighlightRenderer.enabled;
                 
                 if (client.player != null) {
