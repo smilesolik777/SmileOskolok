@@ -9,9 +9,6 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.decoration.InteractionEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
@@ -88,19 +85,15 @@ public class EntityHighlightRenderer {
             for (Entity nearby : entity.getWorld().getOtherEntities(entity, 
                     Box.of(pos, 2.0, 2.0, 2.0))) {
                 if (nearby instanceof DisplayEntity.ItemDisplayEntity itemDisplay) {
-                    ItemStack stack = itemDisplay.getItemStack();
-                    if (isShardItem(stack)) {
+                    if (ShardDetection.isShardItem(itemDisplay.getItemStack())) {
                         return true;
                     }
                 }
             }
             
             // Также проверяем по кастомному имени самого interaction
-            if (interaction.hasCustomName()) {
-                String name = interaction.getCustomName().getString().toLowerCase();
-                if (name.contains("осколок") || name.contains("shard")) {
-                    return true;
-                }
+            if (ShardDetection.nameMatches(interaction, ShardDetection.SHARD_KEYWORDS)) {
+                return true;
             }
             
             // Если рядом нет осколка, НЕ подсвечиваем
@@ -109,67 +102,25 @@ public class EntityHighlightRenderer {
         
         // Проверяем Item Display entities с точными NBT данными
         if (entity instanceof DisplayEntity.ItemDisplayEntity itemDisplay) {
-            ItemStack stack = itemDisplay.getItemStack();
-            if (isShardItem(stack)) {
+            if (ShardDetection.isShardItem(itemDisplay.getItemStack())) {
                 return true;
             }
         }
         
         // Fallback: проверяем Armor Stands с кастомными именами
         if (entity instanceof ArmorStandEntity armorStand) {
-            if (armorStand.hasCustomName()) {
-                String name = armorStand.getCustomName().getString().toLowerCase();
-                if (name.contains("осколок") || name.contains("shard") ||
-                    name.contains("золот") || name.contains("gold") ||
-                    name.contains("алмаз") || name.contains("diamond")) {
-                    return true;
-                }
+            if (ShardDetection.nameMatches(armorStand, ShardDetection.VALUABLE_KEYWORDS)) {
+                return true;
             }
             
             // Проверяем предметы в руках armor stand
-            for (ItemStack stack : armorStand.getHandItems()) {
-                if (isShardItem(stack)) {
-                    return true;
-                }
-            }
-        }
-        
-        // Общая проверка по кастомному имени для любых сущностей
-        if (entity.hasCustomName()) {
-            String customName = entity.getCustomName().getString().toLowerCase();
-            if (customName.contains("осколок") || customName.contains("shard") ||
-                customName.contains("золот") || customName.contains("gold") ||
-                customName.contains("алмаз") || customName.contains("diamond")) {
+            if (ShardDetection.containsShardItem(armorStand.getHandItems())) {
                 return true;
             }
         }
         
-        return false;
-    }
-    
-    // Вспомогательный метод для проверки, является ли предмет осколком
-    private static boolean isShardItem(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
-            return false;
-        }
-        
-        // В Minecraft 1.21.4+ используется система компонентов
-        net.minecraft.component.type.CustomModelDataComponent customModelData = 
-            stack.get(net.minecraft.component.DataComponentTypes.CUSTOM_MODEL_DATA);
-        if (customModelData != null) {
-            // CustomModelDataComponent - это record с полем value
-            // Алмазный осколок: diamond с CustomModelData = 1
-            if (stack.isOf(Items.DIAMOND)) {
-                return true; // Временно подсвечиваем все алмазы для отладки
-            }
-            
-            // Золотой осколок: gold_ingot с CustomModelData = 1
-            if (stack.isOf(Items.GOLD_INGOT)) {
-                return true; // Временно подсвечиваем все золотые слитки для отладки
-            }
-        }
-        
-        return false;
+        // Общая проверка по кастомному имени для любых сущностей
+        return ShardDetection.nameMatches(entity, ShardDetection.VALUABLE_KEYWORDS);
     }
     
     private static void drawBox(MatrixStack matrices, BufferBuilder buffer, 
@@ -179,42 +130,30 @@ public class EntityHighlightRenderer {
         Matrix4f matrix = matrices.peek().getPositionMatrix();
         
         // Нижняя грань
-        buffer.vertex(matrix, (float)x1, (float)y1, (float)z1).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x2, (float)y1, (float)z1).color(r, g, b, a);
-        
-        buffer.vertex(matrix, (float)x2, (float)y1, (float)z1).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x2, (float)y1, (float)z2).color(r, g, b, a);
-        
-        buffer.vertex(matrix, (float)x2, (float)y1, (float)z2).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x1, (float)y1, (float)z2).color(r, g, b, a);
-        
-        buffer.vertex(matrix, (float)x1, (float)y1, (float)z2).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x1, (float)y1, (float)z1).color(r, g, b, a);
+        line(matrix, buffer, x1, y1, z1, x2, y1, z1, r, g, b, a);
+        line(matrix, buffer, x2, y1, z1, x2, y1, z2, r, g, b, a);
+        line(matrix, buffer, x2, y1, z2, x1, y1, z2, r, g, b, a);
+        line(matrix, buffer, x1, y1, z2, x1, y1, z1, r, g, b, a);
         
         // Верхняя грань
-        buffer.vertex(matrix, (float)x1, (float)y2, (float)z1).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x2, (float)y2, (float)z1).color(r, g, b, a);
-        
-        buffer.vertex(matrix, (float)x2, (float)y2, (float)z1).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x2, (float)y2, (float)z2).color(r, g, b, a);
-        
-        buffer.vertex(matrix, (float)x2, (float)y2, (float)z2).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x1, (float)y2, (float)z2).color(r, g, b, a);
-        
-        buffer.vertex(matrix, (float)x1, (float)y2, (float)z2).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x1, (float)y2, (float)z1).color(r, g, b, a);
+        line(matrix, buffer, x1, y2, z1, x2, y2, z1, r, g, b, a);
+        line(matrix, buffer, x2, y2, z1, x2, y2, z2, r, g, b, a);
+        line(matrix, buffer, x2, y2, z2, x1, y2, z2, r, g, b, a);
+        line(matrix, buffer, x1, y2, z2, x1, y2, z1, r, g, b, a);
         
         // Вертикальные линии
+        line(matrix, buffer, x1, y1, z1, x1, y2, z1, r, g, b, a);
+        line(matrix, buffer, x2, y1, z1, x2, y2, z1, r, g, b, a);
+        line(matrix, buffer, x2, y1, z2, x2, y2, z2, r, g, b, a);
+        line(matrix, buffer, x1, y1, z2, x1, y2, z2, r, g, b, a);
+    }
+    
+    // Добавляет одну линию (два вершины) в буфер
+    private static void line(Matrix4f matrix, BufferBuilder buffer,
+                             double x1, double y1, double z1,
+                             double x2, double y2, double z2,
+                             float r, float g, float b, float a) {
         buffer.vertex(matrix, (float)x1, (float)y1, (float)z1).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x1, (float)y2, (float)z1).color(r, g, b, a);
-        
-        buffer.vertex(matrix, (float)x2, (float)y1, (float)z1).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x2, (float)y2, (float)z1).color(r, g, b, a);
-        
-        buffer.vertex(matrix, (float)x2, (float)y1, (float)z2).color(r, g, b, a);
         buffer.vertex(matrix, (float)x2, (float)y2, (float)z2).color(r, g, b, a);
-        
-        buffer.vertex(matrix, (float)x1, (float)y1, (float)z2).color(r, g, b, a);
-        buffer.vertex(matrix, (float)x1, (float)y2, (float)z2).color(r, g, b, a);
     }
 }
