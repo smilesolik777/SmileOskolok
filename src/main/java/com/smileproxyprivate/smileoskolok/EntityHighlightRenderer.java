@@ -11,7 +11,7 @@ import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.decoration.InteractionEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.text.Text;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
@@ -32,6 +32,8 @@ public class EntityHighlightRenderer {
         Camera camera = context.camera();
         Vec3d cameraPos = camera.getPos();
         
+        Tessellator tessellator = Tessellator.getInstance();
+        
         matrices.push();
         
         // Настройка рендеринга для правильного отображения
@@ -41,42 +43,57 @@ public class EntityHighlightRenderer {
         RenderSystem.depthMask(false);
         RenderSystem.lineWidth(3.0f);
         
-        Tessellator tessellator = Tessellator.getInstance();
-        BufferBuilder buffer = tessellator.begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
-        
-        boolean foundAny = false;
-        
-        // Проходим по всем сущностям в мире
-        for (Entity entity : client.world.getEntities()) {
-            if (entity == null || entity == client.player) continue;
+        try {
+            BufferBuilder buffer = tessellator.begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
             
-            // Подсвечиваем ВСЕ InteractionEntity для отладки
-            if (entity instanceof InteractionEntity) {
-                foundAny = true;
-                Box box = entity.getBoundingBox().expand(0.5);
+            boolean foundAny = false;
+            
+            // Проходим по всем сущностям в мире
+            for (Entity entity : client.world.getEntities()) {
+                if (entity == null || entity == client.player) continue;
                 
-                double x1 = box.minX - cameraPos.x;
-                double y1 = box.minY - cameraPos.y;
-                double z1 = box.minZ - cameraPos.z;
-                double x2 = box.maxX - cameraPos.x;
-                double y2 = box.maxY - cameraPos.y;
-                double z2 = box.maxZ - cameraPos.z;
-                
-                // Зелёный бокс для всех interaction
-                drawBox(matrices, buffer, x1, y1, z1, x2, y2, z2, 0.0f, 1.0f, 0.0f, 1.0f);
+                // Подсвечиваем ВСЕ InteractionEntity для отладки
+                if (entity instanceof InteractionEntity) {
+                    foundAny = true;
+                    Box box = entity.getBoundingBox().expand(0.5);
+                    
+                    double x1 = box.minX - cameraPos.x;
+                    double y1 = box.minY - cameraPos.y;
+                    double z1 = box.minZ - cameraPos.z;
+                    double x2 = box.maxX - cameraPos.x;
+                    double y2 = box.maxY - cameraPos.y;
+                    double z2 = box.maxZ - cameraPos.z;
+                    
+                    // Зелёный бокс для всех interaction
+                    drawBox(matrices, buffer, x1, y1, z1, x2, y2, z2, 0.0f, 1.0f, 0.0f, 1.0f);
+                }
             }
+            
+            if (foundAny) {
+                BufferRenderer.drawWithGlobalProgram(buffer.end());
+            } else {
+                // Буфер остался бы в состоянии построения и сломал бы следующий кадр
+                tessellator.clear();
+            }
+        } catch (Exception e) {
+            // Исключение из колбэка рендера уронило бы клиент, поэтому оно
+            // логируется, подсветка отключается, а состояние восстанавливается ниже
+            enabled = false;
+            tessellator.clear();
+            SmileOskolok.LOGGER.error("Failed to render shard highlight, disabling it", e);
+            
+            client.player.sendMessage(
+                Text.literal("§cПодсветка осколков отключена из-за ошибки, подробности в логе"),
+                false
+            );
+        } finally {
+            RenderSystem.lineWidth(1.0f);
+            RenderSystem.depthMask(true);
+            RenderSystem.enableDepthTest();
+            RenderSystem.disableBlend();
+            
+            matrices.pop();
         }
-        
-        if (foundAny) {
-            BufferRenderer.drawWithGlobalProgram(buffer.end());
-        }
-        
-        RenderSystem.lineWidth(1.0f);
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.disableBlend();
-        
-        matrices.pop();
     }
     
     private static boolean shouldHighlight(Entity entity) {
@@ -96,11 +113,9 @@ public class EntityHighlightRenderer {
             }
             
             // Также проверяем по кастомному имени самого interaction
-            if (interaction.hasCustomName()) {
-                String name = interaction.getCustomName().getString().toLowerCase();
-                if (name.contains("осколок") || name.contains("shard")) {
-                    return true;
-                }
+            String name = customNameOrNull(interaction);
+            if (name != null && (name.contains("осколок") || name.contains("shard"))) {
+                return true;
             }
             
             // Если рядом нет осколка, НЕ подсвечиваем
@@ -117,13 +132,12 @@ public class EntityHighlightRenderer {
         
         // Fallback: проверяем Armor Stands с кастомными именами
         if (entity instanceof ArmorStandEntity armorStand) {
-            if (armorStand.hasCustomName()) {
-                String name = armorStand.getCustomName().getString().toLowerCase();
-                if (name.contains("осколок") || name.contains("shard") ||
-                    name.contains("золот") || name.contains("gold") ||
-                    name.contains("алмаз") || name.contains("diamond")) {
-                    return true;
-                }
+            String name = customNameOrNull(armorStand);
+            if (name != null &&
+                (name.contains("осколок") || name.contains("shard") ||
+                 name.contains("золот") || name.contains("gold") ||
+                 name.contains("алмаз") || name.contains("diamond"))) {
+                return true;
             }
             
             // Проверяем предметы в руках armor stand
@@ -135,16 +149,20 @@ public class EntityHighlightRenderer {
         }
         
         // Общая проверка по кастомному имени для любых сущностей
-        if (entity.hasCustomName()) {
-            String customName = entity.getCustomName().getString().toLowerCase();
-            if (customName.contains("осколок") || customName.contains("shard") ||
-                customName.contains("золот") || customName.contains("gold") ||
-                customName.contains("алмаз") || customName.contains("diamond")) {
-                return true;
-            }
+        String customName = customNameOrNull(entity);
+        if (customName != null &&
+            (customName.contains("осколок") || customName.contains("shard") ||
+             customName.contains("золот") || customName.contains("gold") ||
+             customName.contains("алмаз") || customName.contains("diamond"))) {
+            return true;
         }
         
         return false;
+    }
+    
+    private static String customNameOrNull(Entity entity) {
+        Text customName = entity.getCustomName();
+        return customName == null ? null : customName.getString().toLowerCase();
     }
     
     // Вспомогательный метод для проверки, является ли предмет осколком
